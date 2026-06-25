@@ -1,0 +1,1385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+<title>NECKFLIX — neck mobility</title>
+<style>
+  :root{
+    --void-0:#04050b; --void-1:#0a0f1f; --void-2:#101a36;
+    --amber:#ffb43a; --amber-dim:#9c6e1d; --amber-glow:rgba(255,180,58,.55);
+    --cyan:#5fd7f5; --cyan-dim:#2a6f86;
+    --danger:#ff3b6b; --star:#d8eaff;
+    --ink:#eaf2ff; --muted:#8290ad;
+    --mono:"SFMono-Regular",ui-monospace,"JetBrains Mono","Roboto Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;height:100%;background:var(--void-0);overflow:hidden;}
+  body{
+    font-family:var(--mono); color:var(--ink);
+    -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+    user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;
+  }
+  #scene{position:fixed;inset:0;display:block;width:100%;height:100%;}
+
+  /* atmosphere layers above canvas, below menus */
+  #fx{position:fixed;inset:0;z-index:5;pointer-events:none;
+      background:radial-gradient(125% 110% at 50% 46%, rgba(0,0,0,0) 52%, rgba(0,0,0,.55) 100%);}
+  #fx::after{content:"";position:absolute;inset:0;mix-blend-mode:overlay;opacity:.05;
+      background:repeating-linear-gradient(to bottom, rgba(255,255,255,.9) 0 1px, transparent 1px 3px);}
+
+  /* full-screen state overlays (menu / calibrate / pause / dead) */
+  .overlay{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;text-align:center;padding:6vmin;
+    pointer-events:none;opacity:0;transition:opacity .35s ease;}
+  .overlay.show{opacity:1;pointer-events:auto;}
+  .overlay::before{content:"";position:absolute;inset:0;
+    background:radial-gradient(110% 90% at 50% 42%, rgba(8,12,26,.30), rgba(3,4,9,.78));
+    backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);}
+  .stack{position:relative;max-width:640px;}
+
+  .kicker{color:var(--cyan);letter-spacing:.42em;font-size:clamp(10px,1.5vw,13px);
+    text-transform:uppercase;margin:0 0 14px;opacity:.85;}
+  .title{margin:0;font-weight:800;line-height:.92;
+    font-size:clamp(48px,11vw,118px);letter-spacing:.06em;color:var(--amber);
+    text-shadow:0 0 28px var(--amber-glow),0 0 2px rgba(0,0,0,.6);}
+  .rule{height:1px;width:min(420px,72vw);margin:20px auto;
+    background:linear-gradient(90deg,transparent,var(--amber-dim),var(--cyan-dim),transparent);}
+  .sub{color:var(--muted);font-size:clamp(12px,1.7vw,15px);line-height:1.7;margin:0 auto;max-width:46ch;}
+  .sub b{color:var(--ink);font-weight:600;}
+
+  .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 18px;
+    margin:26px auto 6px;max-width:520px;text-align:left;}
+  .gridrow{display:flex;gap:12px;align-items:baseline;font-size:clamp(11px,1.5vw,13px);}
+  .key{flex:none;min-width:74px;color:var(--cyan);letter-spacing:.06em;}
+  .gridrow span{color:var(--muted);}
+
+  .btn{pointer-events:auto;margin-top:30px;display:inline-flex;align-items:center;gap:14px;
+    font-family:var(--mono);font-size:clamp(14px,2vw,17px);font-weight:700;letter-spacing:.26em;
+    text-transform:uppercase;color:var(--amber);background:rgba(255,180,58,.04);
+    border:1px solid var(--amber-dim);padding:16px 30px;cursor:pointer;
+    transition:background .18s,box-shadow .18s,transform .06s,color .18s;}
+  .btn:hover{background:rgba(255,180,58,.13);box-shadow:0 0 26px rgba(255,180,58,.22) inset,0 0 22px rgba(255,180,58,.12);}
+  .btn:active{transform:translateY(1px);}
+  .btn:focus-visible{outline:2px solid var(--cyan);outline-offset:4px;}
+  .btn .blip{width:9px;height:9px;border-radius:50%;background:var(--amber);
+    box-shadow:0 0 12px var(--amber);animation:blink 1.4s steps(2,end) infinite;}
+  @keyframes blink{50%{opacity:.25;}}
+
+  .fine{margin-top:18px;color:var(--muted);font-size:11px;letter-spacing:.05em;opacity:.8;}
+  .stat{display:flex;gap:34px;justify-content:center;margin:8px 0 4px;flex-wrap:wrap;}
+  .stat .num{font-size:clamp(30px,7vw,54px);font-weight:800;color:var(--amber);
+    text-shadow:0 0 22px var(--amber-glow);line-height:1;}
+  .stat .lab{display:block;font-size:11px;letter-spacing:.28em;color:var(--muted);margin-top:9px;text-transform:uppercase;}
+  .stat .num.cy{color:var(--cyan);text-shadow:0 0 22px rgba(95,215,245,.4);}
+
+  /* calibration ring/countdown */
+  .calwrap{position:relative;display:flex;flex-direction:column;align-items:center;gap:22px;}
+  .count{font-size:clamp(64px,16vw,140px);font-weight:800;color:var(--cyan);
+    text-shadow:0 0 30px rgba(95,215,245,.45);line-height:1;font-variant-numeric:tabular-nums;}
+  .cbar{width:min(360px,70vw);height:4px;background:rgba(255,255,255,.08);overflow:hidden;}
+  .cbar i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--cyan),var(--amber));
+    box-shadow:0 0 14px var(--cyan);transition:width .12s linear;}
+
+  /* transient toast */
+  #toast{position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:14;
+    background:rgba(8,12,26,.86);border:1px solid var(--amber-dim);color:var(--ink);
+    padding:11px 18px;font-size:12.5px;letter-spacing:.06em;border-radius:2px;
+    box-shadow:0 0 24px rgba(0,0,0,.5);opacity:0;transition:opacity .3s,transform .3s;pointer-events:none;
+    max-width:88vw;text-align:center;}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(4px);}
+  #toast b{color:var(--amber);}
+
+  .hidden{display:none!important;}
+  @media (prefers-reduced-motion: reduce){
+    .btn .blip{animation:none;} #fx::after{opacity:.03;}
+  }
+</style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div id="fx"></div>
+  <div id="toast"></div>
+
+  <!-- MENU / BOOT -->
+  <div class="overlay show" id="ovMenu">
+    <div class="stack">
+      <p class="kicker">now streaming · neck mobility</p>
+      <h1 class="title">NECKFLIX</h1>
+      <div class="rule"></div>
+      <p class="sub">A guided neck-mobility game for stiff <b>tech necks</b>. Your webcam turns your head into the controls — <b>rotate left and right, look up and down, tilt ear-to-shoulder</b> to fly through the gates. Each gate is one full range-of-motion rep. It starts as a gentle warm-up, then ramps up <b>wild.</b></p>
+      <div class="grid">
+        <div class="gridrow"><span class="key">LOOK ←/→</span><span>rotate neck left / right</span></div>
+        <div class="gridrow"><span class="key">LOOK ↑/↓</span><span>extend up / flex down</span></div>
+        <div class="gridrow"><span class="key">TILT</span><span>ear-to-shoulder (lateral)</span></div>
+        <div class="gridrow"><span class="key">[  ]</span><span>steer sensitivity</span></div>
+        <div class="gridrow"><span class="key">SPACE</span><span>re-center on your posture</span></div>
+        <div class="gridrow"><span class="key">ESC / M</span><span>pause / mute</span></div>
+      </div>
+      <button class="btn" id="btnEngage"><span class="blip"></span><span id="engageLabel">Engage — allow camera</span></button>
+      <p class="fine">Move smoothly and stay within comfort — <b>stop if anything pinches or hurts.</b> No camera? You can warm up with the mouse or arrow keys. Your webcam never leaves your device.</p>
+    </div>
+  </div>
+
+  <!-- CALIBRATE -->
+  <div class="overlay" id="ovCal">
+    <div class="stack calwrap">
+      <p class="kicker" id="calKicker">posture calibration</p>
+      <div class="count" id="calCount">3</div>
+      <p class="sub" id="calMsg">Sit tall, look straight ahead, and <b>hold still</b>. This sets your neutral posture — the center you'll return to between reps.</p>
+      <div class="cbar"><i id="calBar"></i></div>
+      <p class="fine">Press <b>S</b> to skip · <b>SPACE</b> to capture now</p>
+    </div>
+  </div>
+
+  <!-- PAUSE -->
+  <div class="overlay" id="ovPause">
+    <div class="stack">
+      <p class="kicker">paused</p>
+      <h1 class="title" style="font-size:clamp(40px,9vw,86px)">BREATHE</h1>
+      <div class="rule"></div>
+      <p class="sub">Roll your shoulders, unclench your jaw. Your session is waiting.</p>
+      <button class="btn" id="btnResume"><span class="blip"></span>Resume</button>
+      <p class="fine">ESC to resume · SPACE to re-center on your posture</p>
+    </div>
+  </div>
+
+  <!-- DEAD -->
+  <div class="overlay" id="ovDead">
+    <div class="stack">
+      <p class="kicker" style="color:#5fd7f5">that's a wrap</p>
+      <h1 class="title" style="font-size:clamp(40px,9vw,90px);color:#5fd7f5;text-shadow:0 0 28px rgba(95,215,245,.45)">STAND DOWN</h1>
+      <div class="rule"></div>
+      <div class="stat">
+        <div><div class="num" id="dScore">0</div><span class="lab">score</span></div>
+        <div><div class="num cy" id="dReps">0</div><span class="lab">ROM reps</span></div>
+        <div><div class="num" id="dBest" style="color:var(--ink);text-shadow:none">0</div><span class="lab">best</span></div>
+      </div>
+      <p class="sub" id="dNote" style="margin-top:14px">Nice work.</p>
+      <button class="btn" id="btnRetry"><span class="blip"></span>Go again</button>
+      <p class="fine">R to restart · SPACE re-centers · [ ] adjust sensitivity</p>
+    </div>
+  </div>
+
+  <video id="cam" playsinline muted autoplay style="position:fixed;left:-9999px;top:-9999px;width:8px;height:8px;"></video>
+
+  <!-- NECKFLIX_OFFLINE_ASSETS_SLOT : bundle_offline.py replaces this line with the embedded MediaPipe assets -->
+
+  <script>
+  /* ============================================================
+     NECKFLIX — webcam neck-mobility game (head-tracked)
+     Gates = full range-of-motion reps; debris = dodge pressure.
+     One canvas renders the whole scene + HUD + pilot cam.
+     Head tracking via MediaPipe FaceMesh — runs from embedded
+     assets when bundled (fully offline), else from CDN, with a
+     full mouse / keyboard fallback if neither is reachable.
+     ============================================================ */
+
+  // ---------- canvas ----------
+  const canvas = document.getElementById('scene');
+  const ctx = canvas.getContext('2d', { alpha:false });
+  let W=0, H=0, DPR=1, cx=0, cy=0, F=700;
+
+  function resize(){
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.floor(W*DPR); canvas.height = Math.floor(H*DPR);
+    canvas.style.width = W+'px'; canvas.style.height = H+'px';
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+    cx = W/2; cy = H/2;
+    F = H * 0.9;                 // focal length for the perspective projection
+  }
+  window.addEventListener('resize', resize); resize();
+
+  // ---------- tuning ----------
+  const Z_FAR = 1150, PASS_Z = 160, CULL_Z = 18;   // PASS_Z = the one plane where you aim / clear / dodge
+  const STEER = 76;                                // how far the ship can slide off-axis
+  const SHIP_R = 5;                                // ship collision radius (world units)
+  const AST_WX = 52, AST_WY = 38;                  // debris spawn spread
+  const BASE_MAXDX = 0.155;                        // head travel that maps to full deflection
+  const AMBIENT_SPEED = 145;
+  // ---- neck-mobility (gates) ----
+  const GATE_R = 25;                 // clear tolerance / ring mouth (world units)
+  const GATE_HOLD_NEED = 1.15;       // seconds you must hold a stretch gate
+  const TILT_THRESH = 0.16;          // head-roll magnitude (rad) to clear a tilt gate
+  const SHIELD_MAX = 5;              // debris hits before the session ends
+  // debris only ever spawns inside this radius of neutral (the "return corridor"),
+  // so you only dodge while looking near-center; the stretch extremes stay clear.
+  const DEBRIS_CORRIDOR = 34;
+  // Gates approach on a fixed, comfortable clock (independent of scene speed) and can be
+  // caught across a short window — so difficulty NEVER demands fast neck rotation.
+  const GATE_GRACE  = 0.6;   // seconds a gate "presents" at the plane, catchable the whole time
+  const CATCH_EARLY = 30;    // world-z before the plane you can already snap it (rewards anticipation)
+  // Gates, debris, and the reticle all interact at this same plane, so on-screen overlap == a hit/clear.
+  const GATE_PLANE = PASS_Z;
+
+  // ---------- state ----------
+  let state = 'menu';   // menu | calibrating | playing | paused | dead
+  let lastT = performance.now();
+  let elapsed = 0;
+  let worldSpeed = AMBIENT_SPEED;
+  let distance = 0, dodged = 0, best = 0;
+
+  // ship steering offset (the "boresight" relative to the asteroid field)
+  const ship = { x:0, y:0, tx:0, ty:0, vx:0, roll:0 };
+
+  // control input
+  let sens = 1.0;            // 0.5 .. 2.5
+  let invertPitch = false;
+  let invertX = false;       // flip left/right if a camera/setup makes steering feel mirrored
+  let controlSource = '—';   // HEAD | MOUSE | KEYS | —
+
+  // head tracking
+  let fmReady=false, cameraOn=false, trackingEnabled=false, cameraError='';
+  let headX=0.5, headY=0.5, rawHeadX=0.5, rawHeadY=0.5, lastFaceTime=-1e9;
+  let neutralX=0.5, neutralY=0.5;
+  let headRoll=0, neutralRoll=0, headBank=0, rollOk=false;   // ear-to-shoulder tilt
+  const video = document.getElementById('cam');
+
+  // pointer / keys
+  let ptrX=cx, ptrY=cy, lastPtr=-1e9;
+  const keys = new Set();
+
+  // fx
+  let shake=0, flash=0;
+  let muted=false;
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // ---------- starfield ----------
+  const STAR_N = Math.max(120, Math.min(260, Math.round(W*H/8200)));
+  const stars = [];
+  function spawnStar(far){
+    return { wx:(Math.random()*2-1)*430, wy:(Math.random()*2-1)*430,
+             z: far ? Z_FAR : (20+Math.random()*(Z_FAR-20)), psx:null, psy:null };
+  }
+  for(let i=0;i<STAR_N;i++) stars.push(spawnStar(false));
+
+  // ---------- nebula blobs (ambient depth) ----------
+  const nebula = [
+    {x:.26,y:.32,r:.55,c:'120,70,200'},
+    {x:.78,y:.30,r:.5, c:'40,150,190'},
+    {x:.58,y:.74,r:.6, c:'30,60,150'},
+  ];
+
+  // ---------- asteroids ----------
+  const asteroids = [];
+  let spawnTimer = 0.6;
+
+  function makeAsteroid(){
+    const r = 6 + Math.random()*7;                 // 6..13 world units
+    const n = 9 + (Math.random()*4|0);
+    const verts = [];
+    for(let i=0;i<n;i++) verts.push(0.76 + Math.random()*0.46);
+    // a few craters for shading
+    const craters = [];
+    const cn = 2 + (Math.random()*2|0);
+    for(let i=0;i<cn;i++){
+      const a=Math.random()*Math.PI*2, d=Math.random()*0.55;
+      craters.push({ox:Math.cos(a)*d, oy:Math.sin(a)*d, rr:0.12+Math.random()*0.16});
+    }
+    // central return-corridor spawn (never out at the stretch extremes), so the
+    // player only ever dodges while their head is near neutral / facing the screen
+    const corr = Math.min(DEBRIS_CORRIDOR, Math.max(14, gateReach*0.5));
+    const ang = Math.random()*Math.PI*2, rad = 7 + Math.random()*(corr-7);
+    const awx = Math.cos(ang)*rad, awy = Math.sin(ang)*rad*0.85;
+    return {
+      wx:awx, wy:awy, z:Z_FAR,
+      r, verts, craters, rot:Math.random()*Math.PI*2,
+      rotSpd:(Math.random()*2-1)*0.7, tone: 0.82+Math.random()*0.18,
+      passed:false
+    };
+  }
+  function trySpawnAsteroid(){
+    if(asteroids.length>70) return;
+    const a = makeAsteroid();
+    // avoid stacking another rock right on top in a similar depth band
+    for(const o of asteroids){
+      if(Math.abs(o.z-a.z) < 130){
+        const dx=o.wx-a.wx, dy=o.wy-a.wy;
+        if(dx*dx+dy*dy < (o.r+a.r+8)*(o.r+a.r+8)) return; // skip this spawn
+      }
+    }
+    asteroids.push(a);
+  }
+
+  // ============================================================
+  //  NECK-MOBILITY MODEL  (gates = range-of-motion reps)
+  // ============================================================
+  const gates = [];
+  let gateTimer = 1.2, debrisTimer = 1.0, holdGate = null;
+  let score = 0, combo = 0, bestCombo = 0, shield = SHIELD_MAX;
+  let pops = [];                       // clear-burst effects
+  let aimGate = null, aimAlign = 0;    // active target gate + 0..1 closeness (drives cue/lane/glow/tone)
+  let routineQueue = [];
+  const reps = { rotL:0, rotR:0, ext:0, flx:0, latL:0, latR:0, hold:0 };
+  // phase-driven knobs (set each frame by updateDifficulty)
+  let phase = 0, phaseName = 'WARM-UP', gateReach = 22, gateInterval = 2.6, gateLead = 2.6,
+      debrisRate = 0, allowDiag = false, allowHold = false, allowRoll = false, wildStorm = false;
+  const cue = { text:'GET READY', color:'130,144,173', dir:null };
+  const CUES = {
+    L:  ['ROTATE LEFT  \u2190',        '95,215,245'],
+    R:  ['\u2192  ROTATE RIGHT',        '95,215,245'],
+    U:  ['LOOK UP \u00b7 EXTEND \u25b2', '120,230,150'],
+    D:  ['CHIN DOWN \u00b7 FLEX \u25bc', '120,230,150'],
+    UL: ['REACH UP-LEFT \u2196',        '150,200,255'],
+    UR: ['REACH UP-RIGHT \u2197',       '150,200,255'],
+    DL: ['REACH DOWN-LEFT \u2199',      '150,200,255'],
+    DR: ['REACH DOWN-RIGHT \u2198',     '150,200,255'],
+    TILTL: ['TILT LEFT \u00b7 EAR TO SHOULDER',  '236,130,255'],
+    TILTR: ['TILT RIGHT \u00b7 EAR TO SHOULDER', '236,130,255'],
+  };
+  const lerp = (a,b,t)=> a + (b-a)*clamp(t,0,1);
+  const DIR_ARROW = { L:'\u2190', R:'\u2192', U:'\u25b2', D:'\u25bc',
+    UL:'\u2196', UR:'\u2197', DL:'\u2199', DR:'\u2198', TILTL:'\u21ba', TILTR:'\u21bb' };
+
+  function refillRoutine(){
+    let batch;
+    if(phase===0)        batch = ['L','R','U','D'];
+    else if(phase===1)   batch = allowDiag ? ['L','R','U','D','UL','DR','UR','DL'] : ['L','R','U','D','L','R'];
+    else if(phase===2)   batch = ['L','R','U','D','UL','UR','DL','DR'];
+    else                 batch = ['L','R','U','D','UL','UR','DL','DR','L','R','U','D'];
+    for(let i=batch.length-1;i>0;i--){ const j=Math.random()*(i+1)|0; const tmp=batch[i]; batch[i]=batch[j]; batch[j]=tmp; }
+    if(allowRoll && Math.random()<0.6) batch.splice((Math.random()*batch.length)|0, 0, Math.random()<0.5?'TILTL':'TILTR');
+    for(const d of batch) routineQueue.push(d);
+  }
+  function nextGateSpec(){
+    if(routineQueue.length===0) refillRoutine();
+    const dir = routineQueue.shift();
+    const hold = allowHold && dir.length===1 && Math.random()<0.16;  // hold only on cardinals
+    return { dir, hold };
+  }
+  function dirToPos(dir, reach){
+    // vertical reach is smaller than horizontal — matches neck ROM (less up/down than rotation)
+    // and keeps up/down gates on a screen that is shorter than it is wide.
+    const d=reach, v=reach*0.72, g=reach*0.74, gv=reach*0.56;
+    switch(dir){
+      case 'L': return [-d,0];    case 'R': return [d,0];
+      case 'U': return [0,-v];    case 'D': return [0,v];
+      case 'UL': return [-g,-gv]; case 'UR': return [g,-gv];
+      case 'DL': return [-g, gv]; case 'DR': return [g, gv];
+      case 'TILTL': return [-reach*0.22,0]; case 'TILTR': return [reach*0.22,0];
+      default: return [0,0];
+    }
+  }
+  const GATE_SPAWN_Z = 520;   // gates appear at this depth (closer than stars/debris) so they read
+                              // as positioned targets from the start instead of a dot at dead center
+  function makeGate(){
+    const s = nextGateSpec();
+    const [wx,wy] = dirToPos(s.dir, gateReach);
+    const roll = s.dir==='TILTL' ? -1 : s.dir==='TILTR' ? 1 : 0;
+    const vz = (GATE_SPAWN_Z - PASS_Z) / Math.max(1.2, gateLead);   // fixed approach time, NOT tied to worldSpeed
+    return { wx, wy, z:GATE_SPAWN_Z, vz, dir:s.dir, hold:s.hold, roll,
+             scored:false, parked:false, holdT:0, parkT:0, graceT:-1 };
+  }
+
+  function reticleInside(g, scale){ scale = scale||1;
+    const dx=ship.x-g.wx, dy=ship.y-g.wy, r=GATE_R*scale;
+    return (dx*dx+dy*dy) < r*r;
+  }
+  function tiltActive(){ return rollOk && Math.abs(headBank) > TILT_THRESH; }
+  function comboMult(){ return Math.min(8, 1 + Math.floor(combo/4)*0.5); }
+  function totalReps(){ let s=0; for(const k in reps) s+=reps[k]; return s; }
+  function countRep(g){
+    if(g.hold){ reps.hold++; return; }
+    switch(g.dir){
+      case 'L': reps.rotL++; break; case 'R': reps.rotR++; break;
+      case 'U': reps.ext++;  break; case 'D': reps.flx++; break;
+      case 'UL': reps.ext++; reps.rotL++; break; case 'UR': reps.ext++; reps.rotR++; break;
+      case 'DL': reps.flx++; reps.rotL++; break; case 'DR': reps.flx++; reps.rotR++; break;
+      // tilt gates: credit the side actually performed
+      case 'TILTL': case 'TILTR': (headBank<0?reps.latL++:reps.latR++); break;
+    }
+  }
+  function popAt(g, color){
+    const p = project(g.wx, g.wy, Math.max(g.z, PASS_Z));
+    pops.push({ x:p.sx, y:p.sy, t:0, color, big:!!g.hold });
+  }
+  function gateCleared(g){
+    if(g.scored) return;
+    g.scored = true; combo++; bestCombo = Math.max(bestCombo, combo);
+    const base = g.hold ? 420 : (g.roll!==0 ? 220 : 120);
+    score += Math.round(base * comboMult());
+    countRep(g);
+    popAt(g, g.hold ? '255,196,84' : (g.roll!==0 ? '236,130,255' : '95,215,245'));
+    if(g.hold) Sound.chordUp(); else Sound.ping(640 + Math.min(combo,12)*40);
+    shake = Math.max(shake, g.hold ? 6 : 3);
+  }
+  function gateMissed(g){ if(g.scored) return; g.scored = true; combo = 0; Sound.lowblip(); }
+
+  function updateHold(dt){
+    const g = holdGate; if(!g) return;
+    g.parkT += dt;
+    if(reticleInside(g, 1.15)) g.holdT += dt; else g.holdT = Math.max(0, g.holdT - dt*0.8);
+    if(g.holdT >= GATE_HOLD_NEED){ gateCleared(g); holdGate=null; }
+    else if(g.parkT > 6){ gateMissed(g); g.z = PASS_Z - 1; holdGate=null; }   // release & cull
+  }
+  function debrisHit(){
+    combo = 0; shield--; flash = Math.max(flash, 0.8); shake = Math.max(shake, 12);
+    Sound.boom();
+    if(shield <= 0) endSession();
+  }
+
+  function endSession(){
+    if(state!=='playing') return;
+    state = 'dead';
+    Sound.thrust(0); Sound.setMaster(0.18);
+    flash = Math.max(flash, 0.6); shake = Math.max(shake, 10);
+    best = Math.max(best, score);
+    const rt = totalReps();
+    el('dScore').textContent = score.toLocaleString();
+    el('dReps').textContent  = rt.toLocaleString();
+    el('dBest').textContent  = best.toLocaleString();
+    el('dNote').innerHTML =
+      'Your neck moved through full range <b>'+rt+'</b> time'+(rt===1?'':'s')+
+      (reps.hold ? ' including '+reps.hold+' held stretch'+(reps.hold>1?'es':'') : '') +
+      '. Longest streak: '+bestCombo+' gates. Nice work \u2014 breathe and roll your shoulders.';
+    showOverlay('ovDead');
+  }
+
+  function updateAim(){
+    if(holdGate){ aimGate = holdGate; }
+    else { let near=null;
+      for(const g of gates){ if(g.scored || g.z<=PASS_Z) continue; if(!near || g.z<near.z) near=g; }
+      aimGate = near; }
+    if(aimGate){
+      const mdx=aimGate.wx-ship.x, mdy=aimGate.wy-ship.y, dist=Math.hypot(mdx,mdy);
+      const denom=Math.max(GATE_R*1.5, Math.hypot(aimGate.wx,aimGate.wy));
+      aimAlign = clamp(1 - dist/denom, 0, 1);          // 0 = looking straight ahead, 1 = on the gate
+    } else aimAlign = 0;
+  }
+  function computeCue(){
+    if(holdGate){ cue.text='HOLD THE STRETCH'; cue.color='255,196,84'; cue.dir='HOLD'; return; }
+    const near = aimGate;
+    if(!near){ cue.text = state==='playing' ? 'STEADY' : 'GET READY'; cue.color='130,144,173'; cue.dir=null; return; }
+    const c = near.hold ? ['HOLD THE STRETCH','255,196,84'] : CUES[near.dir];
+    cue.text=c[0]; cue.color=c[1]; cue.dir=near.dir;
+  }
+  // the move AFTER the active one — so you can pre-load the next turn and ride a smooth rhythm
+  function onDeckDir(){
+    let a=null,b=null;
+    for(const g of gates){ if(g.scored||g===holdGate) continue;
+      if(!a||g.z<a.z){ b=a; a=g; } else if(!b||g.z<b.z){ b=g; } }
+    if(b) return b.dir;
+    if(routineQueue.length) return routineQueue[0];
+    return null;
+  }
+  function fmtTime(s){ const m=Math.floor(s/60), ss=Math.floor(s%60); return m ? (m+':'+String(ss).padStart(2,'0')) : (ss+'s'); }
+
+  // ============================================================
+  //  HEAD TRACKING  (MediaPipe FaceMesh, loaded lazily)
+  // ============================================================
+  function loadScript(src){
+    return new Promise((res,rej)=>{
+      const s=document.createElement('script'); s.src=src; s.async=true;
+      s.crossOrigin='anonymous'; s.onload=res; s.onerror=()=>rej(new Error('load '+src));
+      document.head.appendChild(s);
+    });
+  }
+
+  let faceMesh=null, mpBase='', blobMap=null;
+  // Pinned base used for CDN fallback AND for the offline bundler (must match).
+  const MP_VERSION = '0.4.1633559619';
+  const MP_PINNED  = 'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@' + MP_VERSION;
+  // Try several CDNs in order so one outage/hiccup doesn't kill head tracking.
+  const MP_SOURCES = [
+    'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js',
+    'https://unpkg.com/@mediapipe/face_mesh/face_mesh.js',
+    MP_PINNED + '/face_mesh.js'
+  ];
+  // If bundle_offline.py injected assets, turn each data-URI into a same-origin
+  // blob URL so MediaPipe can fetch its wasm/model with zero network.
+  function buildOfflineBlobs(){
+    const src = window.NECKFLIX_OFFLINE_ASSETS;
+    if(!src) return null;
+    try{
+      const map = {};
+      for(const name in src){
+        const uri = src[name], comma = uri.indexOf(',');
+        const mime = (uri.slice(0,comma).match(/data:([^;]+)/)||[])[1] || 'application/octet-stream';
+        const bin = atob(uri.slice(comma+1));
+        const bytes = new Uint8Array(bin.length);
+        for(let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+        map[name] = URL.createObjectURL(new Blob([bytes], {type:mime}));
+      }
+      console.log('[NECKFLIX] offline assets ready (' + Object.keys(map).length + ' files) — no network needed');
+      return map;
+    }catch(e){ console.warn('[NECKFLIX] offline asset decode failed, using CDN:', e); return null; }
+  }
+  async function loadFaceMeshScript(){
+    blobMap = buildOfflineBlobs();
+    if(blobMap && blobMap['face_mesh.js']){
+      try{
+        await loadScript(blobMap['face_mesh.js']);
+        if(typeof FaceMesh!=='undefined') return '__OFFLINE__';
+      }catch(e){ console.warn('[NECKFLIX] bundled face_mesh.js failed, falling back to CDN'); }
+    }
+    for(const url of MP_SOURCES){
+      try{
+        await loadScript(url);
+        if(typeof FaceMesh!=='undefined') return url.replace(/\/face_mesh\.js.*$/,'');
+      }catch(e){ console.warn('[NECKFLIX] CDN source failed, trying next:', url); }
+    }
+    throw new Error('all FaceMesh sources failed');
+  }
+  async function initFaceMesh(){
+    try{
+      mpBase = await loadFaceMeshScript();
+      faceMesh = new FaceMesh({ locateFile:(f)=>{
+        if(blobMap && blobMap[f]) return blobMap[f];                 // offline: from bundle
+        const base = (mpBase && mpBase!=='__OFFLINE__') ? mpBase : MP_PINNED;
+        return base + '/' + f;                                       // online: matching CDN
+      }});
+      faceMesh.setOptions({ maxNumFaces:1, refineLandmarks:false,
+                            minDetectionConfidence:0.5, minTrackingConfidence:0.5 });
+      faceMesh.onResults(onFaceResults);
+      fmReady=true;
+    }catch(e){
+      fmReady=false;
+      console.error('[NECKFLIX] Face tracker failed to load:', e);
+    }
+    updateEngageLabel();
+  }
+
+  function onFaceResults(res){
+    const lm = res.multiFaceLandmarks && res.multiFaceLandmarks[0];
+    if(!lm) return;
+    // average nose tip (1) and nasion (168) for a steady anchor
+    const a=lm[1], b=lm[168];
+    const ax = (a.x + b.x)/2, ay = (a.y + b.y)/2;
+    rawHeadX = 1 - ax;          // mirror for a selfie-correct stick
+    rawHeadY = ay;
+    headX += (rawHeadX-headX)*0.5;
+    headY += (rawHeadY-headY)*0.5;
+    // ear-to-shoulder tilt from the eye line (outer corners 33 & 263), mirrored
+    const eR=lm[33], eL=lm[263];
+    if(eR && eL){
+      const dx = (eR.x - eL.x), dy = (eL.y - eR.y);   // mirrored eye-line vector
+      const r = Math.atan2(dy, dx);
+      headRoll += (r - headRoll)*0.4;
+      headBank = clamp((headRoll - neutralRoll)*1.9, -0.6, 0.6);
+      rollOk = true;
+    }
+    lastFaceTime = performance.now();
+  }
+
+  async function startCamera(){
+    try{
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video:{ width:{ideal:640}, height:{ideal:480}, facingMode:'user' }, audio:false });
+      video.srcObject = stream;
+      video.muted = true; video.playsInline = true;
+      // play() can hang indefinitely in some iframe/browser contexts — never block on it.
+      // Treat "we have video dimensions" (loadedmetadata) OR a short timeout as ready.
+      const ready = new Promise((res)=>{
+        let done=false; const ok=()=>{ if(!done){ done=true; res(true); } };
+        if(video.readyState>=1 && video.videoWidth) return ok();
+        video.addEventListener('loadedmetadata', ok, {once:true});
+        setTimeout(ok, 1500);
+      });
+      video.play().catch(e=>console.warn('[BORESIGHT] video.play() rejected:', e && e.name));
+      await ready;
+      cameraOn=true; return true;
+    }catch(e){
+      cameraOn=false; cameraError=(e && e.name) ? e.name : 'error';
+      console.error('[BORESIGHT] getUserMedia failed:', e);
+      return false;
+    }
+  }
+
+  let sending=false, lastSend=0, sendStart=0;
+  function pumpFace(now){
+    if(!fmReady || !trackingEnabled) return;
+    if(sending){ if(now - sendStart > 1200) sending=false; else return; } // unstick a hung send
+    if(now - lastSend < 33) return;                 // ~30 fps is plenty
+    if(video.readyState < 2 || !video.videoWidth) return;
+    lastSend = now; sending = true; sendStart = now;
+    faceMesh.send({ image: video }).then(()=>{sending=false;}).catch(()=>{sending=false;});
+  }
+  function headActive(now){ return trackingEnabled && (now-lastFaceTime) < 800; }
+
+  // ============================================================
+  //  AUDIO  (tiny WebAudio engine, fully optional)
+  // ============================================================
+  const Sound = (()=>{
+    let actx, master, drone, droneG, droneF, aimO, aimG, on=false;
+    function init(){
+      try{
+        actx = new (window.AudioContext||window.webkitAudioContext)();
+        master = actx.createGain(); master.gain.value = 0; master.connect(actx.destination);
+        droneF = actx.createBiquadFilter(); droneF.type='lowpass'; droneF.frequency.value=300;
+        droneG = actx.createGain(); droneG.gain.value=0;
+        drone  = actx.createOscillator(); drone.type='sawtooth'; drone.frequency.value=55;
+        drone.connect(droneF); droneF.connect(droneG); droneG.connect(master); drone.start();
+        aimG = actx.createGain(); aimG.gain.value=0;
+        aimO = actx.createOscillator(); aimO.type='sine'; aimO.frequency.value=300;
+        aimO.connect(aimG); aimG.connect(master); aimO.start();
+        on=true;
+      }catch(e){ on=false; }
+    }
+    const t=()=> actx.currentTime;
+    function resume(){ if(on && actx.state==='suspended') actx.resume(); }
+    function setMaster(v){ if(on) master.gain.setTargetAtTime(muted?0:v, t(), 0.12); }
+    function thrust(s){ if(!on) return; // s = 0..1
+      drone.frequency.setTargetAtTime(48+s*120, t(), 0.25);
+      droneG.gain.setTargetAtTime(0.16+s*0.14, t(), 0.25);
+      droneF.frequency.setTargetAtTime(280+s*1100, t(), 0.25);
+    }
+    function noise(dur){ const n=actx.sampleRate*dur, b=actx.createBuffer(1,n,actx.sampleRate),d=b.getChannelData(0);
+      for(let i=0;i<n;i++) d[i]=Math.random()*2-1; const s=actx.createBufferSource(); s.buffer=b; return s; }
+    function whoosh(intensity){ if(!on) return; try{
+      const dur=0.32, s=noise(dur), bp=actx.createBiquadFilter(); bp.type='bandpass'; bp.Q.value=1.1;
+      bp.frequency.setValueAtTime(320,t()); bp.frequency.exponentialRampToValueAtTime(2600,t()+dur);
+      const g=actx.createGain(); g.gain.setValueAtTime(0.0001,t());
+      g.gain.exponentialRampToValueAtTime(0.04+0.22*intensity,t()+0.05);
+      g.gain.exponentialRampToValueAtTime(0.0001,t()+dur);
+      s.connect(bp); bp.connect(g); g.connect(master); s.start(); s.stop(t()+dur);
+    }catch(e){} }
+    function boom(){ if(!on) return; try{
+      const dur=0.9, s=noise(dur), lp=actx.createBiquadFilter(); lp.type='lowpass';
+      lp.frequency.setValueAtTime(1400,t()); lp.frequency.exponentialRampToValueAtTime(110,t()+dur);
+      const g=actx.createGain(); g.gain.setValueAtTime(0.7,t()); g.gain.exponentialRampToValueAtTime(0.0001,t()+dur);
+      s.connect(lp); lp.connect(g); g.connect(master); s.start(); s.stop(t()+dur);
+      const o=actx.createOscillator(); o.type='sine'; o.frequency.setValueAtTime(120,t());
+      o.frequency.exponentialRampToValueAtTime(34,t()+0.7);
+      const og=actx.createGain(); og.gain.setValueAtTime(0.55,t()); og.gain.exponentialRampToValueAtTime(0.0001,t()+0.8);
+      o.connect(og); og.connect(master); o.start(); o.stop(t()+0.85);
+    }catch(e){} }
+    function ping(freq, dur){ if(!on) return; dur=dur||0.16; try{
+      const o=actx.createOscillator(); o.type='triangle'; o.frequency.setValueAtTime(freq,t());
+      o.frequency.exponentialRampToValueAtTime(freq*1.5,t()+dur);
+      const g=actx.createGain(); g.gain.setValueAtTime(0.0001,t());
+      g.gain.exponentialRampToValueAtTime(0.15,t()+0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001,t()+dur);
+      o.connect(g); g.connect(master); o.start(); o.stop(t()+dur+0.02);
+    }catch(e){} }
+    function chordUp(){ if(!on) return; ping(523,0.18); setTimeout(()=>ping(784,0.22),70); setTimeout(()=>ping(1046,0.30),150); }
+    function lowblip(){ if(!on) return; try{
+      const o=actx.createOscillator(); o.type='sine'; o.frequency.setValueAtTime(200,t());
+      o.frequency.exponentialRampToValueAtTime(90,t()+0.18);
+      const g=actx.createGain(); g.gain.setValueAtTime(0.16,t()); g.gain.exponentialRampToValueAtTime(0.0001,t()+0.2);
+      o.connect(g); g.connect(master); o.start(); o.stop(t()+0.22);
+    }catch(e){} }
+    // proximity "warmer/colder" tone — rises in pitch & volume as you near the gate.
+    // It confirms closeness without telling you a direction, so it never replaces watching.
+    function aim(active, prox){ if(!on) return;
+      aimG.gain.setTargetAtTime(active ? (0.012 + 0.06*clamp(prox,0,1)) : 0, t(), 0.05);
+      aimO.frequency.setTargetAtTime(280 + 520*clamp(prox,0,1), t(), 0.05);
+    }
+    return { init, resume, setMaster, thrust, whoosh, boom, ping, chordUp, lowblip, aim, get on(){return on;} };
+  })();
+
+  // ============================================================
+  //  PROJECTION + UPDATE
+  // ============================================================
+  function project(wx, wy, z){
+    const s = F / z;
+    // World renders at its TRUE angular position — your head moves the reticle, not the world.
+    return { sx: cx + wx*s, sy: cy + wy*s, s };
+  }
+  // Where the head-aimed reticle sits on screen (anchored to the interaction plane scale).
+  function aimPoint(){ const s = F/PASS_Z; return { x: cx + ship.x*s, y: cy + ship.y*s }; }
+
+  function effMaxDx(){ return BASE_MAXDX / sens; }
+
+  function updateControl(dt, now){
+    const anyKey = keys.has('ArrowLeft')||keys.has('ArrowRight')||keys.has('ArrowUp')||
+                   keys.has('ArrowDown')||keys.has('a')||keys.has('d')||keys.has('w')||keys.has('s');
+    if(anyKey){
+      controlSource='KEYS';
+      const rate = STEER * 2.4; // world units / sec at full press
+      let dx=0, dy=0;
+      if(keys.has('ArrowLeft')||keys.has('a')) dx-=1;
+      if(keys.has('ArrowRight')||keys.has('d')) dx+=1;
+      if(keys.has('ArrowUp')||keys.has('w')) dy-=1;
+      if(keys.has('ArrowDown')||keys.has('s')) dy+=1;
+      ship.tx = clamp(ship.tx + dx*rate*dt, -STEER, STEER);
+      ship.ty = clamp(ship.ty + dy*rate*dt, -STEER, STEER);
+    } else if(headActive(now)){
+      controlSource='HEAD';
+      const mdx = effMaxDx();
+      const ndx = clamp((headX-neutralX)/mdx, -1, 1);
+      const ndy = clamp((headY-neutralY)/mdx, -1, 1);
+      ship.tx = (invertX ? -ndx : ndx) * STEER;
+      ship.ty = (invertPitch ? -ndy : ndy) * STEER;
+    } else if(now-lastPtr < 2500){
+      controlSource='MOUSE';
+      ship.tx = ((ptrX/W)*2-1) * STEER;
+      ship.ty = ((ptrY/H)*2-1) * STEER;
+    } else {
+      controlSource='—';
+    }
+  }
+
+  function approach(cur, tgt, dt, rate){ return cur + (tgt-cur)*Math.min(1, dt*rate); }
+
+  function updateShip(dt){
+    const prev = ship.x;
+    ship.x = approach(ship.x, ship.tx, dt, 11);
+    ship.y = approach(ship.y, ship.ty, dt, 11);
+    ship.vx = dt>0 ? (ship.x-prev)/dt : 0;
+    if(!headActive(performance.now())) headBank *= Math.pow(0.02, dt);   // fade tilt when no face
+    ship.roll = approach(ship.roll, clamp(headBank, -0.6, 0.6), dt, 8);  // reticle tilt mirrors head tilt
+  }
+
+  function updateDifficulty(){
+    const e = elapsed;
+    let idx, name, speed, reach, gint, dRate, lead;
+    // gate cadence (gint) and gate travel time (lead) are FLOORED so the neck always moves
+    // at a controlled, full-range pace. "Wild" escalates scene speed + debris, never rotation.
+    if(e < 18){ idx=0; name='WARM-UP'; const k=e/18;
+      speed=lerp(150,260,k); reach=lerp(20,42,k); gint=lerp(2.8,2.4,k); lead=2.7; dRate=0; }
+    else if(e < 48){ idx=1; name='MOBILIZE'; const k=(e-18)/30;
+      speed=lerp(260,440,k); reach=lerp(42,64,k); gint=lerp(2.4,2.0,k); lead=lerp(2.6,2.4,k); dRate=lerp(0,0.55,k); }
+    else if(e < 85){ idx=2; name='FULL RANGE'; const k=(e-48)/37;
+      speed=lerp(440,600,k); reach=lerp(64,74,k); gint=lerp(2.0,1.8,k); lead=lerp(2.4,2.3,k); dRate=lerp(0.55,1.05,k); }
+    else { idx=3; name='\u2022 WILD \u2022'; const k=Math.min(1,(e-85)/60);
+      speed=lerp(600,860,k); reach=lerp(74,78,k); gint=lerp(1.8,1.65,k); lead=2.3; dRate=lerp(1.05,2.1,k); }
+    phase=idx; phaseName=name;
+    worldSpeed=speed; gateReach=reach; gateInterval=gint; gateLead=lead; debrisRate=dRate;
+    allowDiag = (e > 38);
+    allowHold = (idx >= 2);
+    allowRoll = (idx >= 2) && rollOk;
+    wildStorm = (idx >= 3);
+  }
+
+  function updateScene(dt, live){
+    // stars
+    for(const st of stars){ st.z -= worldSpeed*dt; if(st.z < 20) Object.assign(st, spawnStar(true)); }
+
+    if(holdGate){
+      updateHold(dt);                      // a stretch gate is parked; pause new spawns
+    } else if(live){
+      gateTimer -= dt;
+      if(gateTimer <= 0){ gates.push(makeGate()); gateTimer = gateInterval; }
+      if(debrisRate > 0){
+        debrisTimer -= dt;
+        if(debrisTimer <= 0){ trySpawnAsteroid();
+          debrisTimer = wildStorm ? lerp(0.7,0.34,Math.random()) : 1/Math.max(0.15,debrisRate); }
+      }
+    }
+
+    // move gates — each rides its OWN fixed-pace clock (g.vz), not worldSpeed, then
+    // "presents" at the plane for a short catch window so timing never has to be fast.
+    for(let i=gates.length-1;i>=0;i--){
+      const g = gates[i];
+      if(g === holdGate) continue;                        // hold gate handled by updateHold
+      const valid = ()=> reticleInside(g) && (g.roll===0 || tiltActive());
+
+      if(g.scored){                                       // resolved: whoosh away fast
+        g.z -= Math.max(g.vz, worldSpeed)*dt;
+        if(g.z < CULL_Z) gates.splice(i,1);
+        continue;
+      }
+      if(!live){ if(g.z<=PASS_Z) g.scored=true; g.z -= g.vz*dt; continue; }
+
+      if(g.graceT < 0){                                   // approaching
+        g.z -= g.vz*dt;
+        if(g.z <= GATE_PLANE + CATCH_EARLY && valid()){ gateCleared(g); continue; } // early snap (anticipation)
+        if(g.z <= GATE_PLANE){
+          if(g.hold){ g.parked=true; holdGate=g; g.z=GATE_PLANE; continue; }        // begin the hold
+          g.graceT = GATE_GRACE; g.z = GATE_PLANE;                                   // present & wait
+        }
+      } else {                                            // presenting at the plane (catch window)
+        g.graceT -= dt;
+        if(valid()){ gateCleared(g); continue; }
+        if(g.graceT <= 0) gateMissed(g);                  // window elapsed → miss, then fast exit
+      }
+    }
+
+    // move + cull debris
+    for(let i=asteroids.length-1;i>=0;i--){
+      const a = asteroids[i];
+      a.z -= worldSpeed*dt; a.rot += a.rotSpd*dt;
+      if(!a.passed && a.z <= PASS_Z){
+        a.passed=true;
+        if(live && !holdGate){
+          const dx=a.wx-ship.x, dy=a.wy-ship.y, dist=Math.hypot(dx,dy), hit=a.r+SHIP_R;
+          if(dist < hit){ debrisHit(); }
+          else if(dist < hit*2.0){ Sound.whoosh(1-(dist-hit)/hit); shake=Math.max(shake,4); }
+        }
+      }
+      if(a.z < CULL_Z) asteroids.splice(i,1);
+    }
+
+    updateAim();
+  }
+
+  // ============================================================
+  //  RENDER
+  // ============================================================
+  function drawBackground(){
+    const g = ctx.createLinearGradient(0,0,0,H);
+    g.addColorStop(0,'#070b18'); g.addColorStop(0.5,'#05070f'); g.addColorStop(1,'#03040a');
+    ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+    // nebula
+    for(const n of nebula){
+      const r = n.r*Math.max(W,H);
+      const gx = n.x*W, gy = n.y*H;
+      const rg = ctx.createRadialGradient(gx,gy,0,gx,gy,r);
+      rg.addColorStop(0,`rgba(${n.c},0.16)`); rg.addColorStop(1,`rgba(${n.c},0)`);
+      ctx.fillStyle=rg; ctx.fillRect(0,0,W,H);
+    }
+  }
+
+  function drawStars(){
+    ctx.save();
+    ctx.globalCompositeOperation='lighter';
+    for(const st of stars){
+      const p = project(st.wx, st.wy, st.z);
+      if(st.psx===null){ st.psx=p.sx; st.psy=p.sy; }
+      const depth = 1 - st.z/Z_FAR;                 // 0 far .. 1 near
+      const alpha = 0.10 + depth*0.85;
+      const lw = 0.5 + depth*1.8;
+      ctx.strokeStyle = `rgba(216,234,255,${alpha})`;
+      ctx.lineWidth = lw; ctx.beginPath();
+      ctx.moveTo(st.psx, st.psy); ctx.lineTo(p.sx, p.sy); ctx.stroke();
+      st.psx=p.sx; st.psy=p.sy;
+    }
+    ctx.globalCompositeOperation='source-over';
+    ctx.restore();
+  }
+
+  function drawAsteroids(){
+    ctx.save();
+    const sorted = asteroids.slice().sort((a,b)=> b.z-a.z);   // far first
+    for(const a of sorted){
+      const p = project(a.wx, a.wy, a.z);
+      const R = a.r*p.s;
+      if(R < 0.6) continue;
+      if(p.sx < -R-40 || p.sx > W+R+40 || p.sy < -R-40 || p.sy > H+R+40) continue;
+      let alpha = 1;
+      if(a.z < PASS_Z) alpha = clamp((a.z-CULL_Z)/(PASS_Z-CULL_Z), 0.12, 1); // fade as it whooshes by
+      ctx.save();
+      ctx.translate(p.sx, p.sy); ctx.rotate(a.rot);
+      ctx.globalAlpha = alpha;
+      // body path
+      const n=a.verts.length;
+      ctx.beginPath();
+      for(let i=0;i<n;i++){
+        const ang=(i/n)*Math.PI*2, rr=a.verts[i]*R;
+        const x=Math.cos(ang)*rr, y=Math.sin(ang)*rr;
+        if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      }
+      ctx.closePath();
+      // lit fill: light from upper-left
+      const lg = ctx.createRadialGradient(-R*0.35,-R*0.4,R*0.1,0,0,R*1.05);
+      const hi = Math.round(150*a.tone), mid=Math.round(96*a.tone), lo=Math.round(40*a.tone);
+      lg.addColorStop(0, `rgb(${hi+30},${hi+34},${hi+44})`);
+      lg.addColorStop(0.55,`rgb(${mid},${mid+8},${mid+22})`);
+      lg.addColorStop(1, `rgb(${lo},${lo+4},${lo+14})`);
+      ctx.fillStyle=lg; ctx.fill();
+      // craters
+      for(const c of a.craters){
+        ctx.beginPath();
+        ctx.ellipse(c.ox*R, c.oy*R, c.rr*R, c.rr*R*0.82, 0, 0, Math.PI*2);
+        ctx.fillStyle='rgba(10,14,26,0.35)'; ctx.fill();
+      }
+      // rim light
+      ctx.lineWidth=Math.max(1,R*0.04);
+      ctx.strokeStyle=`rgba(150,180,220,${0.35*alpha})`; ctx.stroke();
+      // danger halo when very close
+      if(a.z < PASS_Z*2.4){
+        const t = clamp(1-(a.z-PASS_Z)/(PASS_Z*1.4),0,1);
+        ctx.lineWidth=Math.max(1,R*0.05);
+        ctx.strokeStyle=`rgba(255,59,107,${0.5*t*alpha})`; ctx.stroke();
+      }
+      ctx.restore();
+    }
+    ctx.globalAlpha=1;
+    ctx.restore();
+  }
+
+  let frameDt = 0;
+  function drawGates(now){
+    ctx.save();
+    // ---- guidance lane: a glowing beam + arrow from your reticle to where the gate will resolve.
+    // It shows how far to move your AIM and retracts as the reticle reaches the target spot. ----
+    if(state==='playing' && aimGate && !aimGate.scored){
+      const g=aimGate, s=F/PASS_Z, ap=aimPoint();
+      const tx=cx+g.wx*s, ty=cy+g.wy*s;                  // where this gate resolves (the target spot)
+      const dx=tx-ap.x, dy=ty-ap.y, len=Math.hypot(dx,dy);
+      if(len>10){
+        const ux=dx/len, uy=dy/len;
+        const col = g.hold?'255,196,84':(g.roll!==0?'236,130,255':'95,215,245');
+        const locked = (g===holdGate)?reticleInside(g,1.15):reticleInside(g);
+        const fade = locked?0.12:(0.28+0.5*(1-aimAlign));
+        const x0=ap.x+ux*24, y0=ap.y+uy*24;               // start just outside the reticle
+        const grad=ctx.createLinearGradient(x0,y0,tx,ty);
+        grad.addColorStop(0,`rgba(${col},0)`); grad.addColorStop(1,`rgba(${col},${fade})`);
+        ctx.strokeStyle=grad; ctx.lineWidth=Math.max(2,6*(1-0.4*aimAlign)); ctx.lineCap='round';
+        ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(tx,ty); ctx.stroke();
+        if(!locked){
+          const aw=Math.max(12,22*(0.55+0.45*(1-aimAlign)));
+          const bx=tx-ux*aw, by=ty-uy*aw, px=-uy, py=ux, hw=aw*0.5;
+          ctx.fillStyle=`rgba(${col},${0.5+0.4*(1-aimAlign)})`;
+          ctx.beginPath(); ctx.moveTo(tx,ty); ctx.lineTo(bx+px*hw,by+py*hw); ctx.lineTo(bx-px*hw,by-py*hw);
+          ctx.closePath(); ctx.fill();
+        }
+      }
+    }
+    const sorted = gates.slice().sort((a,b)=> b.z-a.z);   // far first
+    for(const g of sorted){
+      if(g.scored) continue;
+      const p = project(g.wx, g.wy, Math.max(g.z,1));
+      const R = GATE_R*p.s;
+      if(R < 2) continue;
+      if(p.sx<-R-60||p.sx>W+R+60||p.sy<-R-60||p.sy>H+R+60) continue;
+      const near = clamp(1 - (g.z-GATE_PLANE)/(Z_FAR*0.5), 0, 1);
+      const col  = g.hold ? '255,196,84' : (g.roll!==0 ? '236,130,255' : '95,215,245');
+      const inside = (g===holdGate) ? reticleInside(g,1.15) : reticleInside(g);
+      ctx.save(); ctx.translate(p.sx, p.sy);
+      // soft fill when locked in
+      if(inside){ ctx.fillStyle=`rgba(${col},0.12)`; ctx.beginPath(); ctx.arc(0,0,R*0.72,0,Math.PI*2); ctx.fill(); }
+      // outer ring
+      ctx.lineWidth = Math.max(2, R*0.10);
+      ctx.strokeStyle = `rgba(${col},${0.30+0.55*near})`;
+      ctx.beginPath(); ctx.arc(0,0,R,0,Math.PI*2); ctx.stroke();
+      // inner tolerance ring
+      ctx.lineWidth = 1.3; ctx.strokeStyle = `rgba(${col},${0.45*near})`;
+      ctx.beginPath(); ctx.arc(0,0,R*0.70,0,Math.PI*2); ctx.stroke();
+      // inward chevrons (4 sides)
+      ctx.lineWidth = Math.max(1.5, R*0.06); ctx.strokeStyle = `rgba(${col},${0.6*near})`;
+      for(let k=0;k<4;k++){ const a=k*Math.PI/2, r1=R*1.12, r2=R*1.30;
+        ctx.beginPath(); ctx.moveTo(Math.cos(a)*r1,Math.sin(a)*r1); ctx.lineTo(Math.cos(a)*r2,Math.sin(a)*r2); ctx.stroke(); }
+      // tilt gate: slanted bar across the mouth
+      if(g.roll!==0){ ctx.save(); ctx.rotate(g.roll*0.6);
+        ctx.lineWidth=Math.max(2,R*0.09); ctx.strokeStyle=`rgba(${col},${0.75*near})`;
+        ctx.beginPath(); ctx.moveTo(-R*0.78,0); ctx.lineTo(R*0.78,0); ctx.stroke(); ctx.restore(); }
+      // hold gate: fill arc shows progress
+      if(g===holdGate){
+        const frac = clamp(g.holdT/GATE_HOLD_NEED, 0, 1);
+        ctx.lineWidth=Math.max(3,R*0.16); ctx.strokeStyle='rgba(255,196,84,0.95)';
+        ctx.beginPath(); ctx.arc(0,0,R*0.88,-Math.PI/2,-Math.PI/2+frac*Math.PI*2); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  // Peripheral "warmer/colder" channel: the screen edge toward the target brightens
+  // as you near alignment. Catchable in peripheral vision even with the head turned away.
+  function drawEdgeGlow(now){
+    if(state!=='playing' || !aimGate || aimGate.scored) return;
+    const g=aimGate;
+    const col = g.hold?'255,196,84':(g.roll!==0?'236,130,255':'95,215,245');
+    const locked = (g===holdGate)?reticleInside(g,1.15):reticleInside(g);
+    const warm = locked ? 1 : aimAlign;
+    if(warm<0.05) return;
+    const pulse = locked ? (0.78+0.22*Math.sin(now*0.02)) : 1;
+    const a = (0.08+0.40*warm)*pulse, band = Math.min(W,H)*0.17;
+    ctx.save(); ctx.globalCompositeOperation='lighter';
+    const sx=g.wx, sy=g.wy;
+    function glow(x,y,w,h,gx0,gy0,gx1,gy1){
+      const gr=ctx.createLinearGradient(gx0,gy0,gx1,gy1);
+      gr.addColorStop(0,`rgba(${col},${a})`); gr.addColorStop(1,`rgba(${col},0)`);
+      ctx.fillStyle=gr; ctx.fillRect(x,y,w,h);
+    }
+    if(sx<-1) glow(0,0,band,H, 0,0,band,0);
+    else if(sx>1) glow(W-band,0,band,H, W,0,W-band,0);
+    if(sy<-1) glow(0,0,W,band, 0,0,0,band);
+    else if(sy>1) glow(0,H-band,W,band, 0,H,0,H-band);
+    ctx.restore();
+  }
+
+  function drawPops(){
+    const life=0.5;
+    for(let i=pops.length-1;i>=0;i--){
+      const p=pops[i]; p.t += frameDt;
+      if(p.t>=life){ pops.splice(i,1); continue; }
+      const k=p.t/life, R=(p.big?62:34)*(0.4+k*1.2), a=(1-k)*0.9;
+      ctx.strokeStyle=`rgba(${p.color},${a})`; ctx.lineWidth=(p.big?3:2)*(1-k)+0.5;
+      ctx.beginPath(); ctx.arc(p.x,p.y,R,0,Math.PI*2); ctx.stroke();
+    }
+  }
+
+  // --- cockpit + HUD (fixed to viewer, no roll) ---
+  function bracket(x,y,sx,sy,len){
+    ctx.beginPath();
+    ctx.moveTo(x, y+sy*len); ctx.lineTo(x,y); ctx.lineTo(x+sx*len, y);
+    ctx.stroke();
+  }
+  function drawCockpit(){
+    const m = 26, len = 30;
+    ctx.strokeStyle='rgba(255,180,58,0.55)'; ctx.lineWidth=2;
+    bracket(m,m,1,1,len); bracket(W-m,m,-1,1,len);
+    bracket(m,H-m,1,-1,len); bracket(W-m,H-m,-1,-1,len);
+  }
+
+  function drawReticle(now){
+    const ap=aimPoint();
+    ctx.save();
+    ctx.translate(ap.x, ap.y);
+    ctx.rotate(ship.roll);                 // reticle tilts with your head (feedback for tilt gates)
+    const danger = nearestDanger();
+    const col = danger>0.6 ? '255,59,107' : '95,215,245';
+    ctx.strokeStyle=`rgba(${col},0.9)`; ctx.lineWidth=1.4;
+    const R=20 + (danger>0.6 ? Math.sin(now*0.02)*2 : 0);
+    ctx.beginPath(); ctx.arc(0,0,R,0,Math.PI*2); ctx.stroke();
+    const g=7, a=34;
+    ctx.beginPath();
+    ctx.moveTo(-a,0); ctx.lineTo(-g,0); ctx.moveTo(g,0); ctx.lineTo(a,0);
+    ctx.moveTo(0,-a); ctx.lineTo(0,-g); ctx.moveTo(0,g); ctx.lineTo(0,a);
+    ctx.stroke();
+    ctx.fillStyle=`rgba(${col},0.95)`; ctx.beginPath(); ctx.arc(0,0,1.8,0,Math.PI*2); ctx.fill();
+    for(let i=0;i<4;i++){ const ang=i*Math.PI/2; ctx.beginPath();
+      ctx.moveTo(Math.cos(ang)*(R+3),Math.sin(ang)*(R+3));
+      ctx.lineTo(Math.cos(ang)*(R+8),Math.sin(ang)*(R+8)); ctx.stroke(); }
+    ctx.restore();
+  }
+  function nearestDanger(){ // 0..1 how imminent the closest centered rock is
+    let best=0;
+    for(const a of asteroids){
+      if(a.z<PASS_Z || a.z>PASS_Z*4) continue;
+      const dx=a.wx-ship.x, dy=a.wy-ship.y, dist=Math.hypot(dx,dy);
+      const close = clamp(1-dist/(a.r+SHIP_R+18),0,1);
+      const soon = clamp(1-(a.z-PASS_Z)/(PASS_Z*3),0,1);
+      best=Math.max(best, close*soon);
+    }
+    return best;
+  }
+
+  function txt(s, x, y, size, color, align='left', weight=400, spacing=0){
+    ctx.font = `${weight} ${size}px ${getMono()}`;
+    ctx.textAlign=align; ctx.textBaseline='alphabetic';
+    if(spacing){ // manual letter-spacing
+      ctx.textAlign='left';
+      let w=0; const widths=[];
+      for(const ch of s){ const cw=ctx.measureText(ch).width; widths.push(cw); w+=cw+spacing; }
+      let sx = align==='right'? x-(w-spacing) : align==='center'? x-(w-spacing)/2 : x;
+      ctx.fillStyle=color;
+      let i=0; for(const ch of s){ ctx.fillText(ch,sx,y); sx+=widths[i]+spacing; i++; }
+    } else {
+      ctx.fillStyle=color; ctx.fillText(s,x,y);
+    }
+  }
+  function getMono(){ return 'ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace'; }
+
+  function drawHUD(now){
+    const u = Math.min(W,H);
+    const pad = Math.max(20, u*0.035);
+    // top-left wordmark + status
+    txt('NECKFLIX', pad, pad+4, Math.max(12,u*0.018), 'rgba(255,180,58,0.9)','left',700,3);
+    txt('NECK MOBILITY', pad, pad+21, Math.max(9,u*0.011), 'rgba(130,144,173,.9)','left',600,3);
+    const lock = headActive(now);
+    txt(trackingEnabled ? (lock?'OPTICS \u00b7 LOCK':'OPTICS \u00b7 SEARCHING') : 'OPTICS \u00b7 '+(controlSource==='KEYS'||controlSource==='MOUSE'?controlSource:'OFFLINE'),
+        pad, pad+37, Math.max(9.5,u*0.012), trackingEnabled?(lock?'rgba(95,215,245,.9)':'rgba(255,180,58,.85)'):'rgba(130,144,173,.8)','left',400,2);
+
+    // top-right: score / streak / reps
+    const rx = W-pad;
+    txt('SCORE', rx, pad+12, Math.max(9,u*0.012),'rgba(130,144,173,.9)','right',400,3);
+    txt(String(score).padStart(5,'0'), rx, pad+12+Math.max(26,u*0.04),
+        Math.max(26,u*0.04),'rgba(255,180,58,0.95)','right',800,1);
+    let ry = pad+12+Math.max(26,u*0.04)+20;
+    if(combo>1) txt('STREAK \u00d7'+combo+'  \u00d7'+comboMult().toFixed(1).replace('.0',''), rx, ry, Math.max(11,u*0.015),'rgba(95,215,245,.95)','right',700,1);
+    else        txt('STREAK \u2014', rx, ry, Math.max(11,u*0.015),'rgba(130,144,173,.8)','right',600,1);
+    ry += 18;
+    txt('ROM '+totalReps(), rx, ry, Math.max(11,u*0.015),'rgba(120,230,150,.95)','right',700,2);
+
+    // shield pips
+    ry += 22;
+    const pipW=Math.max(10,u*0.013), gap=4, ph=Math.max(5,u*0.007);
+    const sx0 = rx - (SHIELD_MAX*(pipW+gap)-gap);
+    txt('SHIELD', sx0, ry-4, Math.max(9,u*0.011),'rgba(130,144,173,.85)','left',400,2);
+    for(let i=0;i<SHIELD_MAX;i++){
+      ctx.fillStyle = i<shield ? 'rgba(255,59,107,0.9)' : 'rgba(255,59,107,0.16)';
+      ctx.fillRect(sx0+i*(pipW+gap), ry+3, pipW, ph);
+    }
+
+    // coaching cue (top-center)
+    computeCue();
+    const cyT = pad + Math.max(6,u*0.01);
+    txt('NEXT MOVE', cx, cyT+2, Math.max(9,u*0.011),'rgba(130,144,173,.85)','center',600,4);
+    const pulse = 0.72 + 0.28*Math.sin(now*0.006);
+    txt(cue.text, cx, cyT+2+Math.max(22,u*0.032), Math.max(19,u*0.030), `rgba(${cue.color},${pulse})`,'center',800,2);
+    txt('PHASE \u00b7 '+phaseName+'    T '+fmtTime(elapsed), cx, cyT+2+Math.max(22,u*0.032)+Math.max(16,u*0.021),
+        Math.max(9.5,u*0.012),'rgba(130,144,173,.8)','center',600,2);
+    // on-deck telegraph: tiny arrow for the move after this one, so you pre-load the next turn
+    if(state==='playing'){
+      const od = onDeckDir();
+      if(od){ const odc = (od==='TILTL'||od==='TILTR')?'236,130,255':(od.length===2?'150,200,255':'95,215,245');
+        txt('ON DECK  '+DIR_ARROW[od], cx, cyT+2+Math.max(22,u*0.032)+Math.max(16,u*0.021)+Math.max(15,u*0.019),
+            Math.max(10,u*0.013), `rgba(${odc},0.78)`,'center',700,2); }
+    }
+
+    drawStickGauge(now);
+    drawPilotCam(now);
+
+    // key hints bottom-right
+    txt('LOOK = STEER   TILT = LATERAL   [ ] SENS   V/H FLIP   SPACE RECENTER   ESC PAUSE',
+        W-pad, H-pad+4, Math.max(9.5,u*0.0112),'rgba(130,144,173,.72)','right',400,1);
+  }
+
+  function drawStickGauge(now){
+    const u=Math.min(W,H);
+    const size=Math.max(96, u*0.13);
+    const gx=cx, gy=H - size*0.5 - Math.max(18,u*0.03) - 12;
+    const x0=gx-size/2, y0=gy-size/2;
+    // frame
+    ctx.strokeStyle='rgba(255,180,58,0.4)'; ctx.lineWidth=1;
+    ctx.strokeRect(x0,y0,size,size);
+    // grid cross
+    ctx.strokeStyle='rgba(255,180,58,0.16)';
+    ctx.beginPath(); ctx.moveTo(gx,y0); ctx.lineTo(gx,y0+size);
+    ctx.moveTo(x0,gy); ctx.lineTo(x0+size,gy); ctx.stroke();
+    // deadzone ring
+    ctx.strokeStyle='rgba(95,215,245,0.18)';
+    ctx.beginPath(); ctx.arc(gx,gy,size*0.5*0.18,0,Math.PI*2); ctx.stroke();
+    // stick position from current target deflection
+    const nx = clamp(ship.tx/STEER,-1,1), ny=clamp(ship.ty/STEER,-1,1);
+    const px = gx + nx*size*0.46, py = gy + ny*size*0.46;
+    ctx.strokeStyle='rgba(95,215,245,0.55)'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(gx,gy); ctx.lineTo(px,py); ctx.stroke();
+    ctx.fillStyle='rgba(95,215,245,0.95)'; ctx.beginPath(); ctx.arc(px,py,4,0,Math.PI*2); ctx.fill();
+    txt('STICK', x0, y0-6, Math.max(9,u*0.011),'rgba(130,144,173,.8)','left',400,3);
+    txt('S'+sens.toFixed(1)+(invertPitch?' INV':''), x0+size, y0-6, Math.max(9,u*0.011),'rgba(130,144,173,.8)','right',400,2);
+  }
+
+  function drawPilotCam(now){
+    const u=Math.min(W,H);
+    const cw=Math.max(150,u*0.20), ch=cw*0.72;
+    const pad=Math.max(18,u*0.03);
+    const x0=pad, y0=H-ch-pad;
+    // frame
+    ctx.fillStyle='rgba(4,6,12,0.7)'; ctx.fillRect(x0,y0,cw,ch);
+    if(trackingEnabled && video.readyState>=2 && video.videoWidth){
+      ctx.save();
+      ctx.beginPath(); ctx.rect(x0,y0,cw,ch); ctx.clip();
+      ctx.translate(x0+cw, y0); ctx.scale(-1,1);    // mirror
+      // cover-fit
+      const vr=video.videoWidth/video.videoHeight, br=cw/ch;
+      let dw=cw,dh=ch,ox=0,oy=0;
+      if(vr>br){ dh=ch; dw=ch*vr; ox=-(dw-cw)/2; } else { dw=cw; dh=cw/vr; oy=-(dh-ch)/2; }
+      ctx.globalAlpha=0.92; ctx.drawImage(video, ox, oy, dw, dh); ctx.globalAlpha=1;
+      ctx.restore();
+      // markers (headX is already mirrored -> direct)
+      const nxp = x0 + headX*cw, nyp = y0 + headY*ch;
+      // neutral marker
+      const ntx = x0 + neutralX*cw, nty = y0 + neutralY*ch;
+      ctx.strokeStyle='rgba(255,180,58,0.5)'; ctx.lineWidth=1;
+      ctx.beginPath(); ctx.moveTo(ntx-5,nty); ctx.lineTo(ntx+5,nty);
+      ctx.moveTo(ntx,nty-5); ctx.lineTo(ntx,nty+5); ctx.stroke();
+      // current nose dot
+      const lock=headActive(now);
+      ctx.fillStyle = lock?'rgba(95,215,245,0.95)':'rgba(255,59,107,0.9)';
+      ctx.beginPath(); ctx.arc(nxp,nyp,4,0,Math.PI*2); ctx.fill();
+      ctx.strokeStyle = lock?'rgba(95,215,245,0.4)':'rgba(255,59,107,0.4)';
+      ctx.beginPath(); ctx.arc(nxp,nyp,9,0,Math.PI*2); ctx.stroke();
+    } else {
+      txt('NO SIGNAL', x0+cw/2, y0+ch/2-2, Math.max(12,u*0.016),'rgba(130,144,173,.85)','center',600,2);
+      txt(controlSource==='—'?'awaiting input':controlSource.toLowerCase()+' control', x0+cw/2, y0+ch/2+16,
+          Math.max(9.5,u*0.012),'rgba(130,144,173,.6)','center',400,1);
+    }
+    ctx.strokeStyle='rgba(255,180,58,0.45)'; ctx.lineWidth=1; ctx.strokeRect(x0,y0,cw,ch);
+    txt('PILOT CAM', x0, y0-6, Math.max(9,u*0.011),'rgba(130,144,173,.8)','left',400,3);
+  }
+
+  function render(now){
+    let ox=0, oy=0;
+    if(shake>0.2){ ox=(Math.random()*2-1)*shake; oy=(Math.random()*2-1)*shake; }
+    drawBackground();
+    ctx.save(); ctx.translate(ox,oy);
+    drawStars();
+    drawAsteroids();
+    drawGates(now);
+    drawEdgeGlow(now);
+    drawCockpit();
+    if(state==='playing'||state==='paused'||state==='dead') drawReticle(now);
+    drawHUD(now);
+    ctx.restore();
+    drawPops();
+    // impact flash
+    if(flash>0.01){ ctx.fillStyle=`rgba(255,59,107,${flash*0.5})`; ctx.fillRect(0,0,W,H); }
+  }
+
+  // ============================================================
+  //  MAIN LOOP
+  // ============================================================
+  function frame(t){
+    let dt=(t-lastT)/1000; lastT=t;
+    if(dt>0.05) dt=0.05; if(dt<0) dt=0;
+    frameDt = dt;
+
+    pumpFace(t);
+
+    const sceneMoving = (state==='menu'||state==='calibrating'||state==='playing');
+    const collide = (state==='playing');
+
+    if(state==='playing'){ elapsed += dt; updateDifficulty(); updateControl(dt,t); }
+    else if(state==='calibrating'){ updateControl(dt,t); }      // live stick preview
+    else if(state==='dead'||state==='paused'){ ship.tx=ship.x; ship.ty=ship.y; }
+    else { ship.tx=0; ship.ty=0; controlSource = headActive(t)?'HEAD':'—'; } // menu: centered
+
+    updateShip(dt);
+    worldSpeed = (state==='playing') ? worldSpeed : AMBIENT_SPEED;
+    if(sceneMoving) updateScene(dt, collide);
+
+    if(state==='playing') Sound.thrust(clamp((worldSpeed-180)/540,0,1));
+    Sound.aim(state==='playing' && !!aimGate, aimAlign);
+
+    // decay fx
+    shake *= Math.pow(0.0025, dt);    // fast decay
+    if(shake<0.2) shake=0;
+    flash = Math.max(0, flash - dt*1.8);
+
+    render(t);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  // ============================================================
+  //  FLOW: engage -> calibrate -> play
+  // ============================================================
+  const overlays = { ovMenu:el('ovMenu'), ovCal:el('ovCal'), ovPause:el('ovPause'), ovDead:el('ovDead') };
+  function el(id){ return document.getElementById(id); }
+  function showOverlay(id){
+    for(const k in overlays) overlays[k].classList.toggle('show', k===id);
+  }
+  function hideOverlays(){ for(const k in overlays) overlays[k].classList.remove('show'); }
+
+  function updateEngageLabel(){
+    const l=el('engageLabel');
+    if(!l) return;
+    l.textContent = fmReady ? 'Engage — allow camera' : 'Engage (mouse / keys)';
+  }
+
+  function toast(html, ms=3200){
+    const t=el('toast'); t.innerHTML=html; t.classList.add('show');
+    clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('show'), ms);
+  }
+
+  async function engage(){
+    el('btnEngage').disabled=true;
+    Sound.init(); Sound.resume();
+
+    // Watchdog: whatever stalls (camera handshake, model fetch, WASM init),
+    // guarantee the player still gets a playable game on mouse/keys.
+    clearTimeout(engage._guard);
+    engage._guard = setTimeout(()=>{
+      if(state==='menu'){
+        console.warn('[NECKFLIX] engage watchdog fired — starting on mouse/keys');
+        trackingEnabled=false;
+        toast('Tracker didn\u2019t start \u2014 flying on <b>mouse / arrow keys</b>. For head tracking, download the file and open it directly in Chrome/Edge/Firefox.', 5600);
+        beginPlay();
+      }
+    }, 6000);
+
+    if(fmReady){
+      const cam = await startCamera();
+      trackingEnabled = fmReady && cam;
+      if(trackingEnabled){ runCalibration(); }
+      else {
+        clearTimeout(engage._guard);
+        toast(cameraError==='NotAllowedError'
+          ? 'Camera blocked \u2014 flying on <b>mouse / arrow keys</b>'
+          : 'No camera \u2014 flying on <b>mouse / arrow keys</b>');
+        beginPlay();
+      }
+    } else {
+      clearTimeout(engage._guard);
+      trackingEnabled=false;
+      toast('Face tracker unavailable \u2014 flying on <b>mouse / arrow keys</b>. Try downloading the file and opening it directly in your browser.', 5600);
+      beginPlay();
+    }
+    el('btnEngage').disabled=false;
+  }
+
+  // calibration: collect head samples, capture neutral
+  let calData=null;
+  function runCalibration(){
+    state='calibrating'; showOverlay('ovCal');
+    Sound.setMaster(0.5);
+    calData = { t0:performance.now(), dur:2600, sx:0, sy:0, sr:0, n:0, done:false };
+    el('calMsg').innerHTML='Sit comfortably, face the screen, and <b>hold still</b>. This becomes your neutral position.';
+    // Backup timer in case requestAnimationFrame is throttled (hidden/iframe).
+    clearTimeout(runCalibration._guard);
+    runCalibration._guard = setTimeout(()=>finishCalibration(), 2600 + 1200);
+    tickCalibration();
+  }
+  function tickCalibration(){
+    if(!calData || calData.done) return;
+    const now=performance.now();
+    const p = Math.min(1,(now-calData.t0)/calData.dur);
+    el('calBar').style.width=(p*100)+'%';
+    el('calCount').textContent = Math.max(0, Math.ceil((calData.dur-(now-calData.t0))/1000));
+    if(headActive(now)){ calData.sx+=headX; calData.sy+=headY; calData.sr+=headRoll; calData.n++; }
+    if(p>=1){ finishCalibration(); return; }
+    requestAnimationFrame(tickCalibration);
+  }
+  function finishCalibration(captured){
+    if(!calData || calData.done) return;
+    calData.done=true;
+    clearTimeout(runCalibration._guard);
+    clearTimeout(engage._guard);
+    if(calData.n>5){
+      neutralX = calData.sx/calData.n; neutralY = calData.sy/calData.n;
+      if(rollOk) neutralRoll = calData.sr/calData.n;
+      toast('Neutral set. <b>Rotate, look up/down, tilt</b> to clear the gates.');
+    } else {
+      toast('No face detected — warming up on <b>mouse / arrow keys</b>. You can still play.');
+    }
+    beginPlay();
+  }
+
+  let safetyShown=false;
+  function beginPlay(){
+    clearTimeout(engage._guard);
+    hideOverlays();
+    state='playing';
+    elapsed=0;
+    asteroids.length=0; gates.length=0; pops.length=0; routineQueue.length=0;
+    holdGate=null; gateTimer=1.2; debrisTimer=1.0;
+    score=0; combo=0; bestCombo=0; shield=SHIELD_MAX;
+    reps.rotL=reps.rotR=reps.ext=reps.flx=reps.latL=reps.latR=reps.hold=0;
+    phase=0; phaseName='WARM-UP';
+    ship.x=ship.y=ship.tx=ship.ty=ship.vx=ship.roll=0;
+    shake=0; flash=0;
+    Sound.setMaster(0.5);
+    if(!safetyShown){ safetyShown=true;
+      toast('Move <b>smoothly</b> and stay in comfortable range — ease in, no jerking.', 4200); }
+  }
+
+  function pause(){ if(state!=='playing') return; state='paused'; Sound.thrust(0); Sound.setMaster(0.18); showOverlay('ovPause'); }
+  function resume(){ if(state!=='paused') return; state='playing'; Sound.setMaster(0.5); hideOverlays(); }
+  function retry(){ beginPlay(); }
+
+  function recenter(){
+    if(!trackingEnabled){ toast('Re-center needs the camera tracker'); return; }
+    if(headActive(performance.now())){ neutralX=headX; neutralY=headY; neutralRoll=headRoll; toast('Re-centered on your posture'); }
+    else toast('No face detected to center on');
+  }
+
+  // ---------- buttons ----------
+  el('btnEngage').addEventListener('click', engage);
+  el('btnResume').addEventListener('click', resume);
+  el('btnRetry').addEventListener('click', retry);
+
+  // ---------- input listeners ----------
+  window.addEventListener('pointermove', e=>{ ptrX=e.clientX; ptrY=e.clientY; lastPtr=performance.now(); });
+
+  window.addEventListener('keydown', e=>{
+    const k=e.key;
+    if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(k)) e.preventDefault();
+    const lk = k.length===1 ? k.toLowerCase() : k;
+    keys.add(lk);
+
+    if(k==='Enter' && state==='menu'){ engage(); return; }
+    if(k==='Escape'){ if(state==='playing') pause(); else if(state==='paused') resume(); return; }
+    if(lk==='r' && state==='dead'){ retry(); return; }
+    if(lk==='s' && state==='calibrating'){ finishCalibration(); return; }
+    if(k===' '){ if(state==='calibrating') finishCalibration(); else recenter(); return; }
+    if(lk==='['){ sens=clamp(sens-0.1,0.5,2.5); toast('Sensitivity '+sens.toFixed(1)); return; }
+    if(lk===']'){ sens=clamp(sens+0.1,0.5,2.5); toast('Sensitivity '+sens.toFixed(1)); return; }
+    if(lk==='v'){ invertPitch=!invertPitch; toast('Pitch '+(invertPitch?'inverted':'normal')); return; }
+    if(lk==='h'){ invertX=!invertX; toast('Left/right '+(invertX?'flipped':'normal')); return; }
+    if(lk==='m'){ muted=!muted; Sound.setMaster(state==='playing'?0.5:0.18); toast(muted?'Muted':'Sound on'); return; }
+  });
+  window.addEventListener('keyup', e=>{ const k=e.key; keys.delete(k.length===1?k.toLowerCase():k); });
+  window.addEventListener('blur', ()=>{ keys.clear(); if(state==='playing') pause(); });
+
+  function clamp(v,a,b){ return v<a?a:v>b?b:v; }
+
+  // kick off model load in the background (no gesture needed)
+  initFaceMesh();
+  </script>
+</body>
+</html>
